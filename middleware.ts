@@ -10,6 +10,7 @@ export async function middleware(request: NextRequest) {
   let response = NextResponse.next({
     request: { headers: request.headers },
   });
+  // asda
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
     cookies: {
