@@ -42,13 +42,19 @@ export async function GET(request: NextRequest) {
     return jsonWithCookies(response, { error: "Unauthorized" }, { status: 401 });
   }
 
-  const organizationId = request.nextUrl.searchParams.get("organizationId") ?? context.organization.id;
-  const userId = request.nextUrl.searchParams.get("userId") ?? context.profile.id;
+  const requestedOrganizationId = request.nextUrl.searchParams.get("organizationId");
+  const requestedUserId = request.nextUrl.searchParams.get("userId");
+  if (requestedOrganizationId && requestedOrganizationId !== context.organization.id) {
+    return jsonWithCookies(response, { error: "Organization not found in your workspace" }, { status: 403 });
+  }
+  if (requestedUserId && requestedUserId !== context.profile.id) {
+    return jsonWithCookies(response, { error: "You can only view your own time entries" }, { status: 403 });
+  }
 
   const entries = await prisma.timeEntry.findMany({
     where: {
-      userId,
-      organizationId
+      userId: context.profile.id,
+      organizationId: context.organization.id
     },
     orderBy: { startedAt: "desc" }
   });
@@ -72,6 +78,15 @@ export async function POST(request: NextRequest) {
   }
 
   const payload = parsed.data;
+  if (payload.organizationId !== context.organization.id) {
+    return jsonWithCookies(response, { error: "Time entries can only be recorded in your active workspace" }, { status: 403 });
+  }
+  if (payload.userId !== context.profile.id) {
+    return jsonWithCookies(response, { error: "You can only update your own time entries" }, { status: 403 });
+  }
+  if (context.membership.status !== "ACTIVE") {
+    return jsonWithCookies(response, { error: "An active organization membership is required" }, { status: 403 });
+  }
 
   if ((payload.action === "START" || payload.action === "RESUME") && context.membership.consentStatus !== "ACCEPTED") {
     return jsonWithCookies(
@@ -81,23 +96,52 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (payload.action === "START" && payload.teamId) {
+    const team = await prisma.team.findFirst({
+      where: {
+        id: payload.teamId,
+        organizationId: context.organization.id
+      },
+      select: { id: true }
+    });
+
+    if (!team) {
+      return jsonWithCookies(response, { error: "Selected team was not found in your workspace" }, { status: 400 });
+    }
+  }
+
+  if (payload.action === "START" && payload.projectId) {
+    const project = await prisma.project.findFirst({
+      where: {
+        id: payload.projectId,
+        organizationId: context.organization.id
+      },
+      select: { id: true }
+    });
+
+    if (!project) {
+      return jsonWithCookies(response, { error: "Selected project was not found in your workspace" }, { status: 400 });
+    }
+  }
+
+  let taskProjectId: string | undefined;
   if (payload.action === "START" && payload.taskId) {
     const assignedTask = await prisma.task.findFirst({
       where: {
         id: payload.taskId,
         assigneeId: context.profile.id,
-        project: {
-          organizationId: payload.organizationId
-        }
+        project: { organizationId: context.organization.id }
       },
-      select: {
-        id: true
-      }
+      select: { id: true, projectId: true }
     });
 
     if (!assignedTask) {
-      return jsonWithCookies(response, { error: "This task is not assigned to you." }, { status: 403 });
+      return jsonWithCookies(response, { error: "This task is not assigned to you in your workspace" }, { status: 403 });
     }
+    if (payload.projectId && assignedTask.projectId !== payload.projectId) {
+      return jsonWithCookies(response, { error: "Selected task does not belong to the selected project" }, { status: 400 });
+    }
+    taskProjectId = assignedTask.projectId;
   }
 
   if (payload.action === "START") {
@@ -107,7 +151,7 @@ export async function POST(request: NextRequest) {
         userId: payload.userId,
         organizationId: payload.organizationId,
         teamId: payload.teamId,
-        projectId: payload.projectId,
+        projectId: payload.projectId ?? taskProjectId,
         taskId: payload.taskId,
         startedAt,
         status: "RUNNING",

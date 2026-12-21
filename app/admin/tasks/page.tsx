@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CreateProjectForm, CreateTaskForm, AssignWorkForm, DeleteTaskButton } from "@/components/admin/admin-forms";
 import { ProjectsBoard } from "@/components/admin/projects-board";
@@ -82,29 +82,34 @@ export default function AdminTasksPage() {
   const [staticLoading, setStaticLoading] = useState(true);
   const [staticError, setStaticError] = useState<Error | null>(null);
 
-  // Fetch static data (teams, projects, members) once
-  useEffect(() => {
-    const fetchStaticData = async () => {
-      try {
-        setStaticLoading(true);
-        const response = await fetch("/api/admin/tasks");
-        if (response.ok) {
-          const result: AdminTasksResponse = await response.json();
-          setTeams(result.teams);
-          setProjects(result.projects);
-          setMembers(result.members);
-          setTotalTasks(result.totalTasks);
-          setTotalPages(result.totalPages);
-        }
-      } catch (err) {
-        setStaticError(err instanceof Error ? err : new Error("Failed to load data"));
-      } finally {
-        setStaticLoading(false);
+  const fetchStaticData = useCallback(async () => {
+    try {
+      setStaticLoading(true);
+      setStaticError(null);
+      const response = await fetch("/api/admin/tasks");
+      const result = await response.json().catch(() => null) as (AdminTasksResponse & { error?: string }) | null;
+      if (!response.ok) {
+        throw new Error(result?.error ?? "Failed to load data");
       }
-    };
-
-    fetchStaticData();
+      if (!result) {
+        throw new Error("The server returned an invalid response");
+      }
+      setTeams(result.teams);
+      setProjects(result.projects);
+      setMembers(result.members);
+      setTotalTasks(result.totalTasks);
+      setTotalPages(result.totalPages);
+    } catch (err) {
+      setStaticError(err instanceof Error ? err : new Error("Failed to load data"));
+    } finally {
+      setStaticLoading(false);
+    }
   }, []);
+
+  // Fetch static data (teams, projects, members) once and after project creation.
+  useEffect(() => {
+    void fetchStaticData();
+  }, [fetchStaticData]);
 
   const handlePageChange = (newPage: number) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -182,7 +187,10 @@ export default function AdminTasksPage() {
       </section>
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <CreateProjectForm organizationId={projects[0]?.id || ""} teams={teams.map((team: Team) => ({ id: team.id, name: team.name }))} />
+        <CreateProjectForm
+          teams={teams.map((team: Team) => ({ id: team.id, name: team.name }))}
+          onCreated={() => void fetchStaticData()}
+        />
         <CreateTaskForm
           projects={projects.map((project: Project) => ({ id: project.id, name: project.name }))}
         />

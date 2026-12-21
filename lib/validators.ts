@@ -50,9 +50,11 @@ export const teamSchema = z.object({
 });
 
 export const projectSchema = z.object({
-  organizationId: z.string().min(1),
-  teamId: z.string().optional(),
-  name: z.string().min(2),
+  // Kept optional for older clients; the server always scopes writes to the
+  // authenticated workspace and rejects a supplied organization that differs.
+  organizationId: optionalTrimmedString,
+  teamId: optionalTrimmedString,
+  name: trimmedString(2),
   description: z.string().optional().default(""),
   status: z.enum(["PLANNED", "ACTIVE", "ON_HOLD", "COMPLETED"]).default("PLANNED")
 });

@@ -12,9 +12,22 @@ export async function GET(request: NextRequest) {
     return jsonWithCookies(response, { error: "Unauthorized" }, { status: 401 });
   }
 
+  const projectId = request.nextUrl.searchParams.get("projectId");
+  if (projectId) {
+    const project = await prisma.project.findFirst({
+      where: { id: projectId, organizationId: context.workspace.organization.id },
+      select: { id: true }
+    });
+
+    if (!project) {
+      return jsonWithCookies(response, { error: "Project not found in your workspace" }, { status: 404 });
+    }
+  }
+
   const tasks = await prisma.task.findMany({
     where: {
-      projectId: request.nextUrl.searchParams.get("projectId") ?? undefined
+      projectId: projectId ?? undefined,
+      project: { organizationId: context.workspace.organization.id }
     },
     orderBy: { createdAt: "desc" }
   });
@@ -46,19 +59,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Get organization membership
-  const membership = await prisma.teamMember.findFirst({
-    where: {
-      userId: context.profile.id,
-      status: { not: "REMOVED" }
-    }
-  });
-
-  if (!membership) {
-    return jsonWithCookies(response, { error: "No organization membership found" }, { status: 404 });
+  const membership = context.workspace.membership;
+  if (membership.userId !== context.profile.id || membership.status !== "ACTIVE") {
+    return jsonWithCookies(response, { error: "An active organization membership is required" }, { status: 403 });
   }
 
-  const organizationId = membership.organizationId;
+  const organizationId = context.workspace.organization.id;
 
   // Find project
   const project = await prisma.project.findFirst({
@@ -86,6 +92,7 @@ export async function POST(request: NextRequest) {
     const team = await prisma.team.findFirst({
       where: {
         id: project.teamId,
+        organizationId,
         leaderId: context.profile.id
       }
     });

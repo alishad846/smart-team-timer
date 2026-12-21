@@ -218,13 +218,12 @@ export function InviteEmployeeForm({ teams }: { teams: TeamOption[] }) {
 }
 
 export function CreateProjectForm({
-  organizationId,
-  teams
+  teams,
+  onCreated
 }: {
-  organizationId: string;
   teams: TeamOption[];
+  onCreated?: () => void | Promise<void>;
 }) {
-  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -237,10 +236,16 @@ export function CreateProjectForm({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLoading(true);
     setError(null);
     setSuccess(null);
 
+    const name = form.name.trim();
+    if (name.length < 2) {
+      setError("Project name must be at least 2 characters.");
+      return;
+    }
+
+    setLoading(true);
     try {
       const response = await fetch("/api/projects", {
         method: "POST",
@@ -248,17 +253,19 @@ export function CreateProjectForm({
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          organizationId,
-          name: form.name.trim(),
+          name,
           description: form.description.trim(),
-          teamId: form.teamId.trim() || undefined,
+          teamId: form.teamId || undefined,
           status: form.status
         })
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => null) as { error?: string; project?: { name: string } } | null;
       if (!response.ok) {
-        throw new Error(data.error ?? "Could not create project");
+        throw new Error(data?.error ?? "Could not create project. Please try again.");
+      }
+      if (!data?.project) {
+        throw new Error("The project was created, but the server response was incomplete. Refresh the page to confirm.");
       }
 
       setSuccess(`${data.project.name} created successfully`);
@@ -267,7 +274,7 @@ export function CreateProjectForm({
         name: "",
         description: ""
       }));
-      router.refresh();
+      await onCreated?.();
     } catch (projectError) {
       setError(projectError instanceof Error ? projectError.message : "Could not create project");
     } finally {
@@ -290,6 +297,8 @@ export function CreateProjectForm({
             <Input
               id="projectName"
               value={form.name}
+              disabled={loading}
+              minLength={2}
               onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
               placeholder="Website revamp"
               required
@@ -300,9 +309,10 @@ export function CreateProjectForm({
             <Select
               id="projectTeam"
               value={form.teamId}
+              disabled={loading}
               onChange={(event) => setForm((current) => ({ ...current, teamId: event.target.value }))}
             >
-              {teams.length === 0 ? <option value="">No team yet</option> : null}
+              <option value="">No team</option>
               {teams.map((team) => (
                 <option key={team.id} value={team.id}>
                   {team.name}
@@ -315,6 +325,7 @@ export function CreateProjectForm({
             <Textarea
               id="projectDescription"
               value={form.description}
+              disabled={loading}
               onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
               placeholder="Scope, goals, and delivery milestones."
               rows={4}
@@ -325,6 +336,7 @@ export function CreateProjectForm({
             <Select
               id="projectStatus"
               value={form.status}
+              disabled={loading}
               onChange={(event) => setForm((current) => ({ ...current, status: event.target.value }))}
             >
               <option value="PLANNED">Planned</option>

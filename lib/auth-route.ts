@@ -58,7 +58,7 @@ export async function requireRouteUser(request: NextRequest, response: NextRespo
 
   const context = await getWorkspaceContext();
   if (!context) {
-    throw new Error("Workspace context not found");
+    return null;
   }
   const profile = await prisma.user.upsert({
     where: { authUserId: user.id },
@@ -86,5 +86,5 @@ export async function requireRouteUser(request: NextRequest, response: NextRespo
     }
   });
 
-  return { user, profile, supabase };
+  return { user, profile, supabase, workspace: context };
 }
