@@ -260,9 +260,17 @@ export function CreateProjectForm({
         })
       });
 
-      const data = await response.json().catch(() => null) as { error?: string; project?: { name: string } } | null;
+      const data = await response.json().catch(() => null) as {
+        error?: string;
+        issues?: { fieldErrors?: Record<string, string[]>; formErrors?: string[] };
+        project?: { name: string };
+      } | null;
       if (!response.ok) {
-        throw new Error(data?.error ?? "Could not create project. Please try again.");
+        const validationMessage = [
+          ...Object.values(data?.issues?.fieldErrors ?? {}).flat(),
+          ...(data?.issues?.formErrors ?? [])
+        ][0];
+        throw new Error(validationMessage ?? data?.error ?? `Could not create project (HTTP ${response.status}). Please try again.`);
       }
       if (!data?.project) {
         throw new Error("The project was created, but the server response was incomplete. Refresh the page to confirm.");

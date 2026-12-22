@@ -25,6 +25,15 @@ const optionalTrimmedString = z.preprocess(
   z.string().optional()
 );
 
+const optionalOrganizationId = z.preprocess(
+  (value) => {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  },
+  z.string().min(1).optional()
+);
+
 const normalizedGithubUsername = z.preprocess((value) => {
   if (typeof value !== "string") {
     return value;
@@ -52,7 +61,7 @@ export const teamSchema = z.object({
 export const projectSchema = z.object({
   // Kept optional for older clients; the server always scopes writes to the
   // authenticated workspace and rejects a supplied organization that differs.
-  organizationId: optionalTrimmedString,
+  organizationId: optionalOrganizationId,
   teamId: optionalTrimmedString,
   name: trimmedString(2),
   description: z.string().optional().default(""),
